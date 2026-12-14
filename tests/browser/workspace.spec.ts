@@ -375,3 +375,51 @@ test("missing key and provider errors remain actionable; mobile has no horizonta
     ),
   ).toBe(true);
 });
+
+test("checklist Today tab shows only tasks due today", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open checklist", exact: true }).click();
+  const checklist = page.getByRole("complementary", { name: "Checklist" });
+  await expect(checklist).toBeVisible();
+
+  const todayStr = await page.evaluate(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  });
+  const tomorrowStr = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  });
+
+  const taskInput = checklist.getByPlaceholder("Add a task...");
+  const dateInput = checklist.locator(".checklist-date-input");
+
+  await dateInput.fill(todayStr);
+  await taskInput.fill("Due today task");
+  await checklist.getByRole("button", { name: "Add task", exact: true }).click();
+
+  await dateInput.fill(tomorrowStr);
+  await taskInput.fill("Due tomorrow task");
+  await checklist.getByRole("button", { name: "Add task", exact: true }).click();
+
+  await expect(checklist.getByRole("tab", { name: "All (2)" })).toBeVisible();
+  await expect(checklist.getByRole("tab", { name: "Today (1)" })).toBeVisible();
+  await expect(checklist.locator(".checklist-item")).toHaveCount(2);
+
+  await checklist.getByRole("tab", { name: "Today (1)" }).click();
+  await expect(checklist.locator(".checklist-item")).toHaveCount(1);
+  await expect(checklist.locator(".checklist-item")).toContainText("Due today task");
+  await expect(checklist).not.toContainText("Due tomorrow task");
+
+  // Completing the task in Today keeps it visible as completed with count unchanged
+  await checklist.getByRole("button", { name: 'Mark "Due today task" complete' }).click();
+  await expect(checklist.locator(".checklist-item.completed")).toContainText("Due today task");
+  await expect(checklist.getByRole("tab", { name: "Done (1)" })).toBeVisible();
+});

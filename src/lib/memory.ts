@@ -61,6 +61,7 @@ export type Todo = {
   sourceBotName?: string;
   sourceChatId?: string;
 };
+export type ChecklistFilter = "all" | "today" | "pending" | "completed";
 export type TodoAction = {
   action: "add" | "complete" | "update" | "delete";
   id?: string;
@@ -575,6 +576,21 @@ export function getTodoDueStatus(
     dueTime,
     expiresAt,
   };
+}
+
+export function isTodoDueToday(t: Todo, now: Date = new Date()): boolean {
+  return getTodoDueStatus(t, now).dueDate === formatLocalDate(now);
+}
+
+export function filterTodos(
+  todos: Todo[] = [],
+  filter: ChecklistFilter,
+  now: Date = new Date(),
+): Todo[] {
+  if (filter === "today") return todos.filter((t) => isTodoDueToday(t, now));
+  if (filter === "pending") return todos.filter((t) => !t.completed);
+  if (filter === "completed") return todos.filter((t) => t.completed);
+  return todos;
 }
 
 export function formatTodosContext(todos: Todo[] = [], now: Date = new Date()): string {

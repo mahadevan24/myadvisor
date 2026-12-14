@@ -23,6 +23,8 @@ import {
   formatLocalDate,
   formatLocalTime,
   getTodoDueStatus,
+  isTodoDueToday,
+  filterTodos,
   isProductivityBot,
   isChecklistSupportedBot,
   getGreetingInstruction,
@@ -1219,5 +1221,88 @@ test("buildContext injects retrieved RAG document context across any bot persona
   assert.ok(systemPrompt.includes("RETRIEVED KNOWLEDGE BASE DOCUMENTS (RAG)"));
   assert.ok(systemPrompt.includes("company_policy.md"));
   assert.ok(systemPrompt.includes("$500 monthly wellness stipend"));
+});
+
+test("isTodoDueToday and filterTodos isolate tasks due today including earlier-today and completed tasks", () => {
+  const baseNow = new Date("2026-11-13T14:00:00");
+  const dueLaterToday: Todo = {
+    id: "t-later-today",
+    text: "Finish architecture review",
+    completed: false,
+    createdAt: 100,
+    dueDate: "2026-11-13",
+    dueTime: "18:00",
+    expiresAt: computeExpiresAt("2026-11-13", "18:00", baseNow),
+  };
+  const dueEarlierToday: Todo = {
+    id: "t-earlier-today",
+    text: "Morning standup",
+    completed: false,
+    createdAt: 101,
+    dueDate: "2026-11-13",
+    dueTime: "09:00",
+    expiresAt: computeExpiresAt("2026-11-13", "09:00", baseNow),
+  };
+  const completedToday: Todo = {
+    id: "t-done-today",
+    text: "Send status email",
+    completed: true,
+    createdAt: 102,
+    completedAt: baseNow.getTime(),
+    dueDate: "2026-11-13",
+    dueTime: "12:00",
+    expiresAt: computeExpiresAt("2026-11-13", "12:00", baseNow),
+  };
+  const dueYesterday: Todo = {
+    id: "t-yesterday",
+    text: "Overdue invoice",
+    completed: false,
+    createdAt: 103,
+    dueDate: "2026-11-12",
+    dueTime: "17:00",
+    expiresAt: computeExpiresAt("2026-11-12", "17:00", baseNow),
+  };
+  const dueTomorrow: Todo = {
+    id: "t-tomorrow",
+    text: "Prepare demo deck",
+    completed: false,
+    createdAt: 104,
+    dueDate: "2026-11-14",
+    dueTime: "10:00",
+    expiresAt: computeExpiresAt("2026-11-14", "10:00", baseNow),
+  };
+  const legacyExpiresToday: Todo = {
+    id: "t-legacy-today",
+    text: "Legacy task expiring today",
+    completed: false,
+    createdAt: 105,
+    expiresAt: computeExpiresAt("2026-11-13", "21:00", baseNow),
+  };
+
+  assert.equal(isTodoDueToday(dueLaterToday, baseNow), true);
+  assert.equal(isTodoDueToday(dueEarlierToday, baseNow), true);
+  assert.equal(isTodoDueToday(completedToday, baseNow), true);
+  assert.equal(isTodoDueToday(legacyExpiresToday, baseNow), true);
+  assert.equal(isTodoDueToday(dueYesterday, baseNow), false);
+  assert.equal(isTodoDueToday(dueTomorrow, baseNow), false);
+
+  const allTodos = [
+    dueLaterToday,
+    dueEarlierToday,
+    completedToday,
+    dueYesterday,
+    dueTomorrow,
+    legacyExpiresToday,
+  ];
+  assert.deepEqual(
+    filterTodos(allTodos, "today", baseNow).map((t) => t.id),
+    ["t-later-today", "t-earlier-today", "t-done-today", "t-legacy-today"],
+  );
+  assert.equal(filterTodos(allTodos, "all", baseNow).length, 6);
+  assert.equal(filterTodos(allTodos, "pending", baseNow).length, 5);
+  assert.deepEqual(
+    filterTodos(allTodos, "completed", baseNow).map((t) => t.id),
+    ["t-done-today"],
+  );
 });
 

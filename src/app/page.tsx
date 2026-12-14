@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { SearchField, Modal } from "@/components";
 import {
   BOT_CATEGORIES,
@@ -53,6 +54,7 @@ import {
   Attachment,
   Bot,
   Chat,
+  ChecklistFilter,
   Entry,
   QuickPrompt,
   RagChunk,
@@ -69,6 +71,7 @@ import {
   computeExpiresAt,
   deriveFallbackTitle,
   estimateTokens,
+  filterTodos,
   formatLocalDate,
   formatLocalTime,
   getTodoDueStatus,
@@ -838,7 +841,7 @@ export default function Home() {
     }
   }
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const [checklistFilter, setChecklistFilter] = useState<"all" | "pending" | "completed">("all");
+  const [checklistFilter, setChecklistFilter] = useState<ChecklistFilter>("all");
   const [newTodoInput, setNewTodoInput] = useState("");
   const [newTodoDate, setNewTodoDate] = useState(() => formatLocalDate(new Date()));
   const [newTodoTime, setNewTodoTime] = useState("23:59");
@@ -937,15 +940,17 @@ export default function Home() {
   }
 
   const todos = workspace.todos || [];
+  const todayDateKey = formatLocalDate(new Date());
   const totalTodoCount = todos.length;
   const completedTodoCount = todos.filter((t) => t.completed).length;
   const pendingTodoCount = totalTodoCount - completedTodoCount;
+  const todayTodos = useMemo(() => filterTodos(todos, "today"), [todos, todayDateKey]);
+  const todayTodoCount = todayTodos.length;
   const progressPercent = totalTodoCount > 0 ? Math.round((completedTodoCount / totalTodoCount) * 100) : 0;
   const filteredTodos = useMemo(() => {
-    if (checklistFilter === "pending") return todos.filter((t) => !t.completed);
-    if (checklistFilter === "completed") return todos.filter((t) => t.completed);
-    return todos;
-  }, [todos, checklistFilter]);
+    if (checklistFilter === "today") return todayTodos;
+    return filterTodos(todos, checklistFilter);
+  }, [todos, todayTodos, checklistFilter]);
   const [sources, setSources] = useState<Entry[]>([]);
   const [commandResult, setCommandResult] = useState<CommandResult | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -3118,231 +3123,240 @@ export default function Home() {
               </div>
 
               {totalTodoCount > 0 && (
-                <>
-                  <div className="checklist-progress-bar" title={`${progressPercent}% completed`}>
-                    <div
-                      className="checklist-progress-fill"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-
-                  <div className="checklist-filters">
-                    <button
-                      type="button"
-                      className={`checklist-filter-tab ${checklistFilter === "all" ? "active" : ""}`}
-                      onClick={() => setChecklistFilter("all")}
-                    >
-                      All ({totalTodoCount})
-                    </button>
-                    <button
-                      type="button"
-                      className={`checklist-filter-tab ${checklistFilter === "pending" ? "active" : ""}`}
-                      onClick={() => setChecklistFilter("pending")}
-                    >
-                      Active ({pendingTodoCount})
-                    </button>
-                    <button
-                      type="button"
-                      className={`checklist-filter-tab ${checklistFilter === "completed" ? "active" : ""}`}
-                      onClick={() => setChecklistFilter("completed")}
-                    >
-                      Done ({completedTodoCount})
-                    </button>
-                  </div>
-                </>
+                <div className="checklist-progress-bar" title={`${progressPercent}% completed`}>
+                  <div
+                    className="checklist-progress-fill"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
               )}
 
-              <form
-                className="checklist-add-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAddTodo();
+              <Tabs
+                value={checklistFilter}
+                onValueChange={(value) => {
+                  if (value) setChecklistFilter(value as ChecklistFilter);
                 }}
+                className="checklist-tabs"
               >
-                <div className="checklist-add-main-row">
-                  <input
-                    type="text"
-                    className="checklist-add-input"
-                    placeholder="Add a task..."
-                    value={newTodoInput}
-                    onChange={(e) => setNewTodoInput(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="checklist-add-btn"
-                    disabled={!newTodoInput.trim()}
-                    title="Add task"
-                    aria-label="Add task"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
-                <div className="checklist-add-meta-row">
-                  <div className="checklist-meta-field" title="Expiry date">
-                    <Calendar size={11} className="checklist-meta-icon" />
-                    <input
-                      type="date"
-                      className="checklist-meta-input checklist-date-input"
-                      value={newTodoDate}
-                      onChange={(e) => setNewTodoDate(e.target.value)}
-                      title="Expiry date"
-                    />
-                  </div>
-                  <div className="checklist-meta-field" title="Expiry time">
-                    <Clock size={11} className="checklist-meta-icon" />
-                    <input
-                      type="time"
-                      className="checklist-meta-input checklist-time-input"
-                      value={newTodoTime}
-                      onChange={(e) => setNewTodoTime(e.target.value)}
-                      title="Expiry time"
-                    />
-                  </div>
-                </div>
-              </form>
+                <TabsList className="checklist-filters" aria-label="Filter checklist tasks">
+                  <TabsTab value="all" className="checklist-filter-tab">
+                    All ({totalTodoCount})
+                  </TabsTab>
+                  <TabsTab value="today" className="checklist-filter-tab">
+                    Today ({todayTodoCount})
+                  </TabsTab>
+                  <TabsTab value="pending" className="checklist-filter-tab">
+                    Active ({pendingTodoCount})
+                  </TabsTab>
+                  <TabsTab value="completed" className="checklist-filter-tab">
+                    Done ({completedTodoCount})
+                  </TabsTab>
+                </TabsList>
 
-              <div className="checklist-items-scroll">
-                {filteredTodos.length === 0 ? (
-                  <div className="checklist-empty">
-                    <ListTodo size={22} className="checklist-empty-icon" />
-                    <p className="checklist-empty-title">
-                      {checklistFilter === "completed"
-                        ? "No completed tasks"
-                        : checklistFilter === "pending" && totalTodoCount > 0
-                          ? "All tasks completed"
-                          : "No tasks yet"}
-                    </p>
-                    <span className="checklist-empty-hint">
-                      {totalTodoCount === 0
-                        ? "Bots will add tasks when discussing goals."
-                        : ""}
-                    </span>
+                <form
+                  className="checklist-add-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAddTodo();
+                  }}
+                >
+                  <div className="checklist-add-main-row">
+                    <input
+                      type="text"
+                      className="checklist-add-input"
+                      placeholder="Add a task..."
+                      value={newTodoInput}
+                      onChange={(e) => setNewTodoInput(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="checklist-add-btn"
+                      disabled={!newTodoInput.trim()}
+                      title="Add task"
+                      aria-label="Add task"
+                    >
+                      <Plus size={14} />
+                    </button>
                   </div>
-                ) : (
-                  filteredTodos.map((todo) => {
-                    const isEditing = editingTodoId === todo.id;
-                    const dueInfo = getTodoDueStatus(todo);
-                    return (
-                      <div
-                        key={todo.id}
-                        className={`checklist-item ${todo.completed ? "completed" : ""} ${dueInfo.isOverdue ? "is-overdue" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className="checklist-checkbox-btn"
-                          onClick={() => handleToggleTodo(todo.id)}
-                          title={todo.completed ? "Mark incomplete" : "Mark complete"}
-                          aria-label={todo.completed ? `Mark "${todo.text}" incomplete` : `Mark "${todo.text}" complete`}
-                        >
-                          {todo.completed ? (
-                            <CheckCircle2 size={16} />
-                          ) : (
-                            <Circle size={16} />
-                          )}
-                        </button>
-                        <div className="checklist-item-content">
-                          {isEditing ? (
-                            <div className="checklist-item-edit-box">
-                              <input
-                                type="text"
-                                className="checklist-item-edit-input"
-                                value={editingTodoText}
-                                autoFocus
-                                onChange={(e) => setEditingTodoText(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") handleSaveEditTodo(todo.id);
-                                  if (e.key === "Escape") setEditingTodoId(null);
-                                }}
-                              />
-                              <div className="checklist-item-edit-meta-row">
-                                <div className="checklist-meta-field">
-                                  <Calendar size={11} className="checklist-meta-icon" />
-                                  <input
-                                    type="date"
-                                    className="checklist-meta-input"
-                                    value={editingTodoDate}
-                                    onChange={(e) => setEditingTodoDate(e.target.value)}
-                                    title="Edit expiry date"
-                                  />
-                                </div>
-                                <div className="checklist-meta-field">
-                                  <Clock size={11} className="checklist-meta-icon" />
-                                  <input
-                                    type="time"
-                                    className="checklist-meta-input"
-                                    value={editingTodoTime}
-                                    onChange={(e) => setEditingTodoTime(e.target.value)}
-                                    title="Edit expiry time"
-                                  />
-                                </div>
+                  <div className="checklist-add-meta-row">
+                    <div className="checklist-meta-field" title="Expiry date">
+                      <Calendar size={11} className="checklist-meta-icon" />
+                      <input
+                        type="date"
+                        className="checklist-meta-input checklist-date-input"
+                        value={newTodoDate}
+                        onChange={(e) => setNewTodoDate(e.target.value)}
+                        title="Expiry date"
+                      />
+                    </div>
+                    <div className="checklist-meta-field" title="Expiry time">
+                      <Clock size={11} className="checklist-meta-icon" />
+                      <input
+                        type="time"
+                        className="checklist-meta-input checklist-time-input"
+                        value={newTodoTime}
+                        onChange={(e) => setNewTodoTime(e.target.value)}
+                        title="Expiry time"
+                      />
+                    </div>
+                  </div>
+                </form>
+
+                {(["all", "today", "pending", "completed"] as const).map((tabValue) => (
+                  <TabsPanel
+                    key={tabValue}
+                    value={tabValue}
+                    className="checklist-items-scroll"
+                  >
+                    {checklistFilter === tabValue ? (
+                      filteredTodos.length === 0 ? (
+                        <div className="checklist-empty">
+                          <ListTodo size={22} className="checklist-empty-icon" />
+                          <p className="checklist-empty-title">
+                            {checklistFilter === "today"
+                              ? "No tasks due today"
+                              : checklistFilter === "completed"
+                                ? "No completed tasks"
+                                : checklistFilter === "pending" && totalTodoCount > 0
+                                  ? "All tasks completed"
+                                  : "No tasks yet"}
+                          </p>
+                          <span className="checklist-empty-hint">
+                            {totalTodoCount === 0
+                              ? "Bots will add tasks when discussing goals."
+                              : checklistFilter === "today"
+                                ? "Tasks with a deadline today will appear here."
+                                : ""}
+                          </span>
+                        </div>
+                      ) : (
+                        filteredTodos.map((todo) => {
+                          const isEditing = editingTodoId === todo.id;
+                          const dueInfo = getTodoDueStatus(todo);
+                          return (
+                            <div
+                              key={todo.id}
+                              className={`checklist-item ${todo.completed ? "completed" : ""} ${dueInfo.isOverdue ? "is-overdue" : ""}`}
+                            >
+                              <button
+                                type="button"
+                                className="checklist-checkbox-btn"
+                                onClick={() => handleToggleTodo(todo.id)}
+                                title={todo.completed ? "Mark incomplete" : "Mark complete"}
+                                aria-label={todo.completed ? `Mark "${todo.text}" incomplete` : `Mark "${todo.text}" complete`}
+                              >
+                                {todo.completed ? (
+                                  <CheckCircle2 size={16} />
+                                ) : (
+                                  <Circle size={16} />
+                                )}
+                              </button>
+                              <div className="checklist-item-content">
+                                {isEditing ? (
+                                  <div className="checklist-item-edit-box">
+                                    <input
+                                      type="text"
+                                      className="checklist-item-edit-input"
+                                      value={editingTodoText}
+                                      autoFocus
+                                      onChange={(e) => setEditingTodoText(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") handleSaveEditTodo(todo.id);
+                                        if (e.key === "Escape") setEditingTodoId(null);
+                                      }}
+                                    />
+                                    <div className="checklist-item-edit-meta-row">
+                                      <div className="checklist-meta-field">
+                                        <Calendar size={11} className="checklist-meta-icon" />
+                                        <input
+                                          type="date"
+                                          className="checklist-meta-input"
+                                          value={editingTodoDate}
+                                          onChange={(e) => setEditingTodoDate(e.target.value)}
+                                          title="Edit expiry date"
+                                        />
+                                      </div>
+                                      <div className="checklist-meta-field">
+                                        <Clock size={11} className="checklist-meta-icon" />
+                                        <input
+                                          type="time"
+                                          className="checklist-meta-input"
+                                          value={editingTodoTime}
+                                          onChange={(e) => setEditingTodoTime(e.target.value)}
+                                          title="Edit expiry time"
+                                        />
+                                      </div>
+                                      <button
+                                        type="button"
+                                        className="checklist-edit-save-btn"
+                                        onClick={() => handleSaveEditTodo(todo.id)}
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <span
+                                      className="checklist-item-text"
+                                      onDoubleClick={() => handleStartEditTodo(todo)}
+                                      title="Double click to edit"
+                                    >
+                                      {todo.text}
+                                    </span>
+                                    <div className="checklist-item-meta-row">
+                                      <span
+                                        className={`checklist-item-due ${dueInfo.status}`}
+                                        title={`Deadline: ${dueInfo.dueDate} ${dueInfo.dueTime}`}
+                                      >
+                                        {dueInfo.isOverdue ? (
+                                          <AlertCircle size={10} />
+                                        ) : (
+                                          <Clock size={10} />
+                                        )}
+                                        <span>{dueInfo.label}</span>
+                                      </span>
+                                      {todo.sourceBotName && (
+                                        <span
+                                          className="checklist-item-bot-tag"
+                                          title={`Added by ${todo.sourceBotName}`}
+                                        >
+                                          <span className="bot-tag-dot" />
+                                          {todo.sourceBotName}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                              <div className="checklist-item-actions">
                                 <button
                                   type="button"
-                                  className="checklist-edit-save-btn"
-                                  onClick={() => handleSaveEditTodo(todo.id)}
+                                  className="checklist-action-icon-btn"
+                                  onClick={() => handleStartEditTodo(todo)}
+                                  title="Edit task"
+                                  aria-label={`Edit "${todo.text}"`}
                                 >
-                                  Save
+                                  <Pencil size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="checklist-action-icon-btn delete"
+                                  onClick={() => handleDeleteTodo(todo.id)}
+                                  title="Delete task"
+                                  aria-label={`Delete "${todo.text}"`}
+                                >
+                                  <Trash2 size={12} />
                                 </button>
                               </div>
                             </div>
-                          ) : (
-                            <>
-                              <span
-                                className="checklist-item-text"
-                                onDoubleClick={() => handleStartEditTodo(todo)}
-                                title="Double click to edit"
-                              >
-                                {todo.text}
-                              </span>
-                              <div className="checklist-item-meta-row">
-                                <span
-                                  className={`checklist-item-due ${dueInfo.status}`}
-                                  title={`Deadline: ${dueInfo.dueDate} ${dueInfo.dueTime}`}
-                                >
-                                  {dueInfo.isOverdue ? (
-                                    <AlertCircle size={10} />
-                                  ) : (
-                                    <Clock size={10} />
-                                  )}
-                                  <span>{dueInfo.label}</span>
-                                </span>
-                                {todo.sourceBotName && (
-                                  <span
-                                    className="checklist-item-bot-tag"
-                                    title={`Added by ${todo.sourceBotName}`}
-                                  >
-                                    <span className="bot-tag-dot" />
-                                    {todo.sourceBotName}
-                                  </span>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                        <div className="checklist-item-actions">
-                          <button
-                            type="button"
-                            className="checklist-action-icon-btn"
-                            onClick={() => handleStartEditTodo(todo)}
-                            title="Edit task"
-                            aria-label={`Edit "${todo.text}"`}
-                          >
-                            <Pencil size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="checklist-action-icon-btn delete"
-                            onClick={() => handleDeleteTodo(todo.id)}
-                            title="Delete task"
-                            aria-label={`Delete "${todo.text}"`}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                          );
+                        })
+                      )
+                    ) : null}
+                  </TabsPanel>
+                ))}
+              </Tabs>
 
               <div className="checklist-footer">
                 {completedTodoCount > 0 ? (
