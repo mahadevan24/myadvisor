@@ -954,6 +954,10 @@ export default function Home() {
   const [sources, setSources] = useState<Entry[]>([]);
   const [commandResult, setCommandResult] = useState<CommandResult | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const activeRequestIdRef = useRef(0);
+  const lastTodosSignatureRef = useRef<string | null>(null);
+  const activeChatRef = useRef<Chat | null>(null);
+  const inFlightAssistantIdRef = useRef<string | null>(null);
   const promptAttempts = useRef(new Set<string>());
   const titleAttempts = useRef(new Set<string>());
   const [promptBusy, setPromptBusy] = useState(false);
@@ -1592,7 +1596,12 @@ export default function Home() {
         setError("Browser storage is full. Export your workspace in Settings.");
       }
     };
-    const localTimer = setTimeout(persist, 150);
+    const todosSignature = JSON.stringify(workspace.todos || []);
+    const todosChanged =
+      lastTodosSignatureRef.current !== null &&
+      lastTodosSignatureRef.current !== todosSignature;
+    lastTodosSignatureRef.current = todosSignature;
+    const localTimer = setTimeout(persist, todosChanged ? 0 : 150);
     window.addEventListener("pagehide", persist);
     const cloudTimer = cloudUid
       ? setTimeout(() => {
@@ -1604,7 +1613,7 @@ export default function Home() {
             .catch(() => {
               setSync("Sync failed");
             });
-        }, 900)
+        }, todosChanged ? 0 : 900)
       : undefined;
     return () => {
       clearTimeout(localTimer);
@@ -1707,6 +1716,8 @@ export default function Home() {
     }
     setBotId(selectedBot.id);
     setChatId(null);
+    activeChatRef.current = null;
+    inFlightAssistantIdRef.current = null;
     setInput("");
     setPendingAttachments([]);
     setSources([]);
@@ -1721,6 +1732,8 @@ export default function Home() {
     const selected = workspace.chats.find((c) => c.id === id);
     if (!selected) return;
     setChatId(selected.id);
+    activeChatRef.current = selected;
+    inFlightAssistantIdRef.current = null;
     setBotId(selected.botId);
     setView("chat");
     setSources([]);
@@ -1779,7 +1792,7 @@ export default function Home() {
   }
   async function send(text = input) {
     const trimmed = text.trim();
-    if ((!trimmed && pendingAttachments.length === 0) || busy || !bot) return;
+    if ((!trimmed && pendingAttachments.length === 0) || !bot) return;
     if (trimmed.startsWith("/")) {
       const command = trimmed.slice(1).trim().toLowerCase();
       const commands: Record<string, () => void> = {
@@ -1803,6 +1816,14 @@ export default function Home() {
       setError("Save your OpenRouter key to start a conversation.");
       return;
     }
+    const isSuperseding = Boolean(abort.current && activeChatRef.current);
+    const requestId = ++activeRequestIdRef.current;
+    if (abort.current) {
+      abort.current.abort();
+    }
+    const previousAssistantId = inFlightAssistantIdRef.current;
+    inFlightAssistantIdRef.current = null;
+
     const currentAttachments = [...pendingAttachments];
     setPendingAttachments([]);
     const controller = new AbortController();
@@ -1813,32 +1834,48 @@ export default function Home() {
     setSources([]);
     setCurrentRagSources([]);
     setInput("");
-    setPhase("Connecting");
-    let current: Chat = chat
-      ? { ...chat, messages: [...chat.messages] }
-      : {
-          id: uid(),
-          botId: bot.id,
-          title: isGenericTitle(trimmed)
-            ? (currentAttachments.length > 0
-                ? currentAttachments[0].name.slice(0, 65)
-                : `Discussion with ${bot.name}`)
-            : (trimmed || currentAttachments[0]?.name || "New conversation").slice(0, 65),
-          messages: [],
-          summary: "",
-          compactedCount: 0,
-          updatedAt: Date.now(),
-        };
+    setStreamingMessageId(null);
+    setPhase(isSuperseding ? "Rechecking messages" : "Connecting");
+    let current: Chat =
+      isSuperseding && activeChatRef.current
+        ? {
+            ...activeChatRef.current,
+            messages: previousAssistantId
+              ? activeChatRef.current.messages.filter(
+                  (m) => m.id !== previousAssistantId,
+                )
+              : [...activeChatRef.current.messages],
+            updatedAt: Date.now(),
+          }
+        : chat
+          ? { ...chat, messages: [...chat.messages], updatedAt: Date.now() }
+          : {
+              id: uid(),
+              botId: bot.id,
+              title: isGenericTitle(trimmed)
+                ? (currentAttachments.length > 0
+                    ? currentAttachments[0].name.slice(0, 65)
+                    : `Discussion with ${bot.name}`)
+                : (trimmed || currentAttachments[0]?.name || "New conversation").slice(0, 65),
+              messages: [],
+              summary: "",
+              compactedCount: 0,
+              updatedAt: Date.now(),
+            };
     current.messages.push({
       id: uid(),
       role: "user",
       content: trimmed,
       ...(currentAttachments.length > 0 ? { attachments: currentAttachments } : {}),
     });
+    activeChatRef.current = current;
     setChatId(current.id);
     updateChat(current);
     try {
       while (needsCompaction(current)) {
+        if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+          return;
+        }
         setPhase("Compacting memory");
         let end = current.compactedCount;
         let characters = 0;
@@ -1867,8 +1904,14 @@ export default function Home() {
           controller.signal,
         );
         let data = await res.json();
+        if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+          return;
+        }
         if (isEncryptedPayload(data)) {
           data = await decryptPayload(data, getChatEncryptionKey(cloudUid));
+        }
+        if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+          return;
         }
         const summary = data.choices?.[0]?.message?.content;
         if (!summary)
@@ -1880,13 +1923,18 @@ export default function Home() {
           summary: summary.slice(0, 6000),
           compactedCount: end,
         };
+        activeChatRef.current = current;
         updateChat(current);
+      }
+      if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+        return;
       }
       const context = buildContext(current, bot, workspace.entries, new Date(), workspace.todos || [], workspace.files || []);
       setSources(context.sources);
       setCurrentRagSources(context.ragSources || []);
-      setPhase("Thinking");
+      setPhase(isSuperseding ? "Rechecking messages" : "Thinking");
       const assistantId = uid();
+      inFlightAssistantIdRef.current = assistantId;
       const thinkStart = Date.now();
       let firstChunkTime = 0;
       current = {
@@ -1896,10 +1944,14 @@ export default function Home() {
           { id: assistantId, role: "assistant", content: "" },
         ],
       };
+      activeChatRef.current = current;
       setStreamingMessageId(assistantId);
       updateChat(current);
 
       const response = await request(context.messages, true, controller.signal);
+      if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+        return;
+      }
 
       let targetContent = "";
       let displayedContent = "";
@@ -1907,14 +1959,33 @@ export default function Home() {
       let streamError: Error | null = null;
 
       await new Promise<void>((resolve, reject) => {
-        let rafId: number;
+        let rafId = 0;
+        let settled = false;
+
+        const finish = (err?: Error) => {
+          if (settled) return;
+          settled = true;
+          cancelAnimationFrame(rafId);
+          controller.signal.removeEventListener("abort", onAbort);
+          if (err) reject(err);
+          else resolve();
+        };
+
+        const onAbort = () => {
+          finish(
+            new Error("Generation stopped. You can continue the conversation."),
+          );
+        };
+
+        if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+          onAbort();
+          return;
+        }
+        controller.signal.addEventListener("abort", onAbort, { once: true });
 
         const updateDisplay = () => {
-          if (controller.signal.aborted) {
-            cancelAnimationFrame(rafId);
-            reject(
-              new Error("Generation stopped. You can continue the conversation."),
-            );
+          if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+            onAbort();
             return;
           }
 
@@ -1945,16 +2016,12 @@ export default function Home() {
                 m.id === assistantId ? { ...m, content: displayedContent } : m,
               ),
             };
+            activeChatRef.current = current;
             updateChat(current);
           }
 
           if (streamFinished && displayedContent.length >= targetContent.length) {
-            cancelAnimationFrame(rafId);
-            if (streamError) {
-              reject(streamError);
-            } else {
-              resolve();
-            }
+            finish(streamError || undefined);
             return;
           }
 
@@ -1966,6 +2033,9 @@ export default function Home() {
         readStream(
           response,
           (content) => {
+            if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+              return;
+            }
             if (!firstChunkTime) {
               firstChunkTime = Date.now();
             }
@@ -1973,6 +2043,9 @@ export default function Home() {
             targetContent = content;
           },
           () => {
+            if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+              return;
+            }
             setPhase("Thinking");
           },
           getChatEncryptionKey(cloudUid),
@@ -1986,46 +2059,66 @@ export default function Home() {
           });
       });
 
+      if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
+        return;
+      }
+
       const thoughtSeconds = Math.max(
         1,
         Math.round(((firstChunkTime || Date.now()) - thinkStart) / 1000),
       );
 
       const { actions: parsedActions, cleaned: cleanedContent } = parseTodoActions(targetContent);
-      let appliedTodoActions: TodoAction[] = [];
+      const baseCurrent = current;
+      const finalContent = cleanedContent || targetContent;
 
-      if (parsedActions.length > 0 && isChecklistBot) {
-        setWorkspace((currentWs) => {
-          const res = applyTodoActions(
-            currentWs.todos || [],
-            parsedActions,
-            bot,
-            current.id,
-            new Date(),
-          );
-          appliedTodoActions = res.applied;
-          return {
-            ...currentWs,
-            todos: res.nextTodos,
-          };
-        });
-      }
-
-      current = {
-        ...current,
-        messages: current.messages.map((m) =>
-          m.id === assistantId
-            ? {
-                ...m,
-                content: cleanedContent || targetContent,
-                thoughtSeconds,
-                ...(appliedTodoActions.length > 0 ? { todoActions: appliedTodoActions } : {}),
-              }
-            : m,
-        ),
-      };
       setStreamingMessageId(null);
-      updateChat(current, true);
+      inFlightAssistantIdRef.current = null;
+      setWorkspace((currentWs) => {
+        const todoRes =
+          parsedActions.length > 0 && isChecklistBot
+            ? applyTodoActions(
+                currentWs.todos || [],
+                parsedActions,
+                bot,
+                baseCurrent.id,
+                new Date(),
+              )
+            : null;
+        const appliedTodoActions = todoRes?.applied || [];
+        const unmatchedTodoActions = todoRes?.unmatched || [];
+        const finalizedChat: Chat = {
+          ...baseCurrent,
+          messages: baseCurrent.messages.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: finalContent,
+                  thoughtSeconds,
+                  ...(appliedTodoActions.length > 0
+                    ? { todoActions: appliedTodoActions }
+                    : {}),
+                  ...(unmatchedTodoActions.length > 0
+                    ? { unmatchedTodoActions }
+                    : {}),
+                }
+              : m,
+          ),
+        };
+        activeChatRef.current = finalizedChat;
+        return {
+          ...currentWs,
+          ...(todoRes ? { todos: todoRes.nextTodos } : {}),
+          chats: [
+            finalizedChat,
+            ...currentWs.chats.filter((c) => c.id !== finalizedChat.id),
+          ],
+          entries: [
+            makeEntry(finalizedChat),
+            ...currentWs.entries.filter((e) => e.id !== finalizedChat.id),
+          ],
+        };
+      });
 
       const shouldTitle =
         isGreetingTitle(current.title) ||
@@ -2054,6 +2147,9 @@ export default function Home() {
         });
       }
     } catch (e) {
+      if (activeRequestIdRef.current !== requestId) {
+        return;
+      }
       const stopped = controller.signal.aborted;
       setError(
         stopped
@@ -2066,12 +2162,16 @@ export default function Home() {
         ...current,
         messages: current.messages.filter((m) => m.content),
       };
+      activeChatRef.current = current;
       updateChat(current);
     } finally {
-      setStreamingMessageId(null);
-      setBusy(false);
-      setPhase("");
-      abort.current = null;
+      if (activeRequestIdRef.current === requestId) {
+        setStreamingMessageId(null);
+        setBusy(false);
+        setPhase("");
+        abort.current = null;
+        inFlightAssistantIdRef.current = null;
+      }
     }
   }
   async function cloud(google: boolean) {
@@ -2462,7 +2562,6 @@ export default function Home() {
             onClick={() => fileInputRef.current?.click()}
             aria-label="Attach documents or images"
             title="Attach documents or images"
-            disabled={busy}
           >
             <Plus size={18} />
           </button>
@@ -2508,21 +2607,24 @@ export default function Home() {
             }}
           />
           <div className="composer-actions-right">
-            {busy ? (
+            {busy && (
               <button
                 type="button"
                 className="composer-action-btn stop"
                 aria-label="Stop generation"
+                title="Stop generation"
                 onClick={() => abort.current?.abort()}
               >
                 <Square size={14} />
               </button>
-            ) : (
+            )}
+            {(!busy || input.trim() || pendingAttachments.length > 0) && (
               <button
                 type="submit"
                 className="composer-action-btn send"
                 disabled={(!input.trim() && pendingAttachments.length === 0) || !ready}
                 aria-label="Send message"
+                title={busy ? "Send follow-up and recheck messages" : "Send message"}
               >
                 <ArrowUp size={18} />
               </button>
@@ -2979,10 +3081,12 @@ export default function Home() {
                                   </ReactMarkdown>
                                 </div>
                               )}
-                              {isChecklistBot && m.todoActions && m.todoActions.length > 0 && (
+                              {isChecklistBot &&
+                                ((m.todoActions && m.todoActions.length > 0) ||
+                                  (m.unmatchedTodoActions && m.unmatchedTodoActions.length > 0)) && (
                                 <div className="message-todo-badges">
-                                  {m.todoActions.map((act, i) => (
-                                    <div key={i} className={`todo-action-badge ${act.action}`}>
+                                  {(m.todoActions || []).map((act, i) => (
+                                    <div key={`applied-${i}`} className={`todo-action-badge ${act.action}`}>
                                       {act.action === "add" && <CheckCircle2 size={13} />}
                                       {act.action === "complete" && <Check size={13} />}
                                       {act.action === "update" && <Pencil size={13} />}
@@ -2992,6 +3096,14 @@ export default function Home() {
                                         {act.action === "complete" && `Marked complete: "${act.text || act.id}"`}
                                         {act.action === "update" && `Updated task: "${act.text}"${act.dueDate ? ` (Due: ${act.dueDate}${act.dueTime ? ` ${act.dueTime}` : ""})` : ""}`}
                                         {act.action === "delete" && `Removed task: "${act.text || act.id}"`}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {(m.unmatchedTodoActions || []).map((act, i) => (
+                                    <div key={`unmatched-${i}`} className="todo-action-badge unmatched">
+                                      <AlertCircle size={13} />
+                                      <span>
+                                        {`Could not ${act.action} checklist item (not found): "${act.text || act.id || "unspecified"}"`}
                                       </span>
                                     </div>
                                   ))}

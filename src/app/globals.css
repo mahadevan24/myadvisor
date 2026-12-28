@@ -4129,6 +4129,11 @@ button:hover:not(:disabled) {
   color: #f87171;
   border: 1px solid rgba(248, 113, 113, 0.25);
 }
+.todo-action-badge.unmatched {
+  background: rgba(251, 191, 36, 0.1);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
 
 /* Responsive mobile */
 @media (max-width: 768px) {

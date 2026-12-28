@@ -19,6 +19,8 @@ import {
   stripTodoActionTags,
   parseTodoActions,
   applyTodoActions,
+  findDuplicateTodo,
+  normalizeTodoText,
   computeExpiresAt,
   formatLocalDate,
   formatLocalTime,
@@ -1304,5 +1306,347 @@ test("isTodoDueToday and filterTodos isolate tasks due today including earlier-t
     filterTodos(allTodos, "completed", baseNow).map((t) => t.id),
     ["t-done-today"],
   );
+});
+
+test("findDuplicateTodo and applyTodoActions prevent duplicate and near-duplicate checklist items", () => {
+  const baseNow = new Date("2026-11-13T10:00:00");
+  const todayStr = formatLocalDate(baseNow);
+  const yesterdayStr = "2026-11-12";
+
+  const existingTodos: Todo[] = [
+    {
+      id: "todo_faa",
+      text: "Complete FAA drone certification",
+      completed: false,
+      createdAt: 100,
+      dueDate: todayStr,
+      dueTime: "18:00",
+    },
+    {
+      id: "todo_q1",
+      text: "Prepare Q1 financial report",
+      completed: false,
+      createdAt: 200,
+      dueDate: todayStr,
+      dueTime: "17:00",
+    },
+    {
+      id: "todo_done_today",
+      text: "Send weekly update email",
+      completed: true,
+      createdAt: 300,
+      completedAt: baseNow.getTime(),
+      dueDate: todayStr,
+      dueTime: "12:00",
+    },
+    {
+      id: "todo_done_yesterday",
+      text: "Do 30 min workout",
+      completed: true,
+      createdAt: 400,
+      completedAt: new Date("2026-11-12T08:00:00").getTime(),
+      dueDate: yesterdayStr,
+      dueTime: "23:59",
+    },
+  ];
+
+  assert.equal(normalizeTodoText("  - \"Ship MVP v1!\"  "), "ship mvp v1");
+
+  // Duplicates that must be blocked
+  const duplicateCandidates: { text: string; id?: string; dueDate?: string }[] = [
+    { text: "Complete FAA drone certification" },
+    { text: "  complete faa drone certification.  " },
+    { text: "- Complete the FAA drone certification!" },
+    { text: "Finish FAA drone certification" },
+    { text: "Complete FAA drone certification exam" },
+    { text: "Prepare Q1 financial reports" },
+    { text: "Something completely different", id: "todo_faa" },
+    { text: "Send weekly update email", dueDate: todayStr },
+    { text: "send weekly update email." },
+  ];
+
+  for (const candidate of duplicateCandidates) {
+    const res = applyTodoActions(
+      existingTodos,
+      [{ action: "add", ...candidate }],
+      { id: "elon-musk", name: "Elon Musk" },
+      "chat-1",
+      baseNow,
+    );
+    assert.equal(
+      res.nextTodos.length,
+      existingTodos.length,
+      `Expected duplicate candidate to be skipped: ${JSON.stringify(candidate)}`,
+    );
+    assert.equal(res.applied.length, 0);
+  }
+
+  // Same batch duplicates must only be added once
+  const batchRes = applyTodoActions(
+    [],
+    [
+      { action: "add", text: "Deploy staging server" },
+      { action: "add", text: "deploy the staging server!" },
+      { action: "add", text: "Deploy staging servers" },
+    ],
+    { id: "elon-musk", name: "Elon Musk" },
+    "chat-1",
+    baseNow,
+  );
+  assert.equal(batchRes.nextTodos.length, 1);
+  assert.equal(batchRes.applied.length, 1);
+
+  // Legitimately distinct tasks (and recurring completed-yesterday task) must be allowed
+  const allowedCandidates: { text: string; dueDate?: string }[] = [
+    { text: "Prepare Q2 financial report" },
+    { text: "Ship MVP v1" },
+    { text: "Ship MVP v2" },
+    { text: "Write backend unit tests" },
+    { text: "Write frontend unit tests" },
+    { text: "Do 30 min workout", dueDate: todayStr },
+  ];
+
+  let rolling = [...existingTodos];
+  for (const candidate of allowedCandidates) {
+    const prevLen = rolling.length;
+    const res = applyTodoActions(
+      rolling,
+      [{ action: "add", ...candidate }],
+      { id: "elon-musk", name: "Elon Musk" },
+      "chat-1",
+      baseNow,
+    );
+    assert.equal(
+      res.nextTodos.length,
+      prevLen + 1,
+      `Expected distinct task to be allowed: ${JSON.stringify(candidate)}`,
+    );
+    assert.equal(res.applied.length, 1);
+    rolling = res.nextTodos;
+  }
+
+  assert.ok(findDuplicateTodo(existingTodos, "Finish the FAA drone certification"));
+  assert.equal(findDuplicateTodo(existingTodos, "Prepare Q2 financial report"), undefined);
+});
+
+test("buildContext rechecks all trailing consecutive user messages and preserves their attachments", () => {
+  const elonBot = initialWorkspace.bots.find((b) => b.id === "elon-musk") || initialWorkspace.bots[0];
+  const docs: RagDocument[] = [
+    {
+      id: "doc_policy",
+      name: "company_policy.md",
+      content: "Remote employees receive a $500 monthly wellness stipend.",
+      size: 60,
+      uploadedAt: 1000,
+      enabled: true,
+    },
+  ];
+  const multiMsgChat: Chat = {
+    id: "chat_multi",
+    botId: elonBot.id,
+    title: "Policy question",
+    summary: "",
+    compactedCount: 0,
+    updatedAt: Date.now(),
+    messages: [
+      { id: "m1", role: "user", content: "What does company_policy.md say about the wellness stipend?", attachments: [{ id: "a1", name: "receipt.png", type: "image/png", size: 100, url: "data:image/png;base64,AAAA" }] },
+      { id: "m2", role: "user", content: "Also tell me how to claim it" },
+      { id: "m3", role: "user", content: "Be brief" },
+    ],
+  };
+
+  const { messages, ragSources } = buildContext(multiMsgChat, elonBot, [], new Date(), [], docs);
+  const sys = messages[0].content as string;
+
+  // Should instruct bot to recheck all unanswered consecutive messages
+  assert.ok(sys.includes("multiple consecutive messages"));
+  // Should instruct checklist bots never to add duplicates
+  assert.ok(sys.includes("NEVER add duplicate items to the checklist"));
+  // Should retrieve RAG docs matching the FIRST unanswered message, not just "Be brief"
+  assert.ok(ragSources.some((r) => r.docName === "company_policy.md"));
+  // Should keep attachment on m1 even though it is 3 messages from the end
+  assert.ok(Array.isArray(messages[1].content));
+  assert.ok((messages[1].content as any[]).some((p) => p.type === "image_url"));
+
+  // Single user message should NOT add the multi-message note
+  const singleChat: Chat = {
+    ...multiMsgChat,
+    messages: [{ id: "m1", role: "user", content: "Hello" }],
+  };
+  const { messages: singleMessages } = buildContext(singleChat, elonBot, [], new Date(), [], docs);
+  assert.ok(!(singleMessages[0].content as string).includes("multiple consecutive messages"));
+});
+
+test("parseTodoActions handles LLM formatting variants, aliases, apostrophes, and unclosed tags", () => {
+  // Aliases and ID variants
+  const aliases = parseTodoActions(
+    `<todo_action action="remove" todo_id="t1" />
+<todo-action action="drop" taskId="t2" />
+<todo_action action="done" item_id="t3" />
+<todo_action action="edit" task_id="t4" title="New title" />`,
+  );
+  assert.deepEqual(
+    aliases.actions.map((a) => [a.action, a.id, a.text]),
+    [
+      ["delete", "t1", undefined],
+      ["delete", "t2", undefined],
+      ["complete", "t3", undefined],
+      ["update", "t4", "New title"],
+    ],
+  );
+  assert.equal(aliases.cleaned, "");
+
+  // Unquoted, whitespace around =, and smart quotes
+  const messy = parseTodoActions(
+    `Removed one.
+<todo_action action=delete id=todo_1 />
+<todo_action action = “remove” id = “todo_2” />`,
+  );
+  assert.deepEqual(
+    messy.actions.map((a) => [a.action, a.id]),
+    [
+      ["delete", "todo_1"],
+      ["delete", "todo_2"],
+    ],
+  );
+  assert.equal(messy.cleaned, "Removed one.");
+
+  // Apostrophe and > inside double-quoted text
+  const specialChars = parseTodoActions(
+    `Done. <todo_action action="delete" text="Don't skip A > B" />`,
+  );
+  assert.equal(specialChars.actions.length, 1);
+  assert.equal(specialChars.actions[0].text, "Don't skip A > B");
+  assert.equal(specialChars.cleaned, "Done.");
+
+  // Unclosed tag followed by prose and then a paired tag preserves prose
+  const unclosedAndPaired = parseTodoActions(
+    `<todo_action action="delete" id="t1">
+Two items left.
+<todo_action action="complete" id="t2"></todo_action>`,
+  );
+  assert.deepEqual(
+    unclosedAndPaired.actions.map((a) => [a.action, a.id]),
+    [
+      ["delete", "t1"],
+      ["complete", "t2"],
+    ],
+  );
+  assert.equal(unclosedAndPaired.cleaned, "Two items left.");
+
+  // Fenced code block with hyphenated name and quoted key-value syntax
+  const kvBlock = parseTodoActions(
+    `\`\`\`todo-action
+action: "remove", id: "todo_99",
+\`\`\``,
+  );
+  assert.equal(kvBlock.actions.length, 1);
+  assert.equal(kvBlock.actions[0].action, "delete");
+  assert.equal(kvBlock.actions[0].id, "todo_99");
+  assert.equal(kvBlock.cleaned, "");
+});
+
+test("applyTodoActions matches deleted tasks robustly and reports unmatched mutations", () => {
+  const todos: Todo[] = [
+    {
+      id: "todo_60",
+      text: "60-min block: 1 problem coded from scratch on a timer, no peeking — or Hello Interview SD Module 1 + 1-page summary from memory",
+      completed: false,
+      createdAt: 100,
+    },
+    {
+      id: "todo_scrum",
+      text: "Scrum slice: list every item due at Tue 12:00 standup, write the truthful update, finish only that slice",
+      completed: false,
+      createdAt: 200,
+    },
+    {
+      id: "todo_90",
+      text: "90-min deliberate practice 9:00–10:30: 2 problems coded from scratch on a timer, no peeking — or Hello Interview SD Module 1 + 1-page summary from memory",
+      completed: false,
+      createdAt: 300,
+    },
+  ];
+
+  // Quoted / prefixed / case-mismatched ID still deletes the right item
+  const byMessyId = applyTodoActions(todos, [{ action: "delete", id: 'id: "TODO_90"' }]);
+  assert.equal(byMessyId.nextTodos.length, 2);
+  assert.equal(byMessyId.applied.length, 1);
+  assert.equal(byMessyId.applied[0].id, "todo_90");
+  assert.equal(byMessyId.unmatched.length, 0);
+
+  // ASCII hyphen '-' matches en-dash '–' and em-dash '—'
+  const byAsciiDashes = applyTodoActions(todos, [
+    {
+      action: "delete",
+      text: "90-min deliberate practice 9:00-10:30: 2 problems coded from scratch on a timer, no peeking - or Hello Interview SD Module 1 + 1-page summary from memory",
+    },
+  ]);
+  assert.equal(byAsciiDashes.nextTodos.length, 2);
+  assert.equal(byAsciiDashes.applied[0].id, "todo_90");
+
+  // Token-overlap snippet matches 90-min task and leaves 60-min task intact
+  const bySnippet = applyTodoActions(todos, [
+    { action: "delete", text: "90-min deliberate practice" },
+  ]);
+  assert.equal(bySnippet.nextTodos.length, 2);
+  assert.equal(bySnippet.applied[0].id, "todo_90");
+  assert.ok(bySnippet.nextTodos.some((t) => t.id === "todo_60"));
+
+  // Numeric guard prevents wrong deletion
+  const wrongNumber = applyTodoActions(todos, [
+    { action: "delete", text: "45-min deliberate practice" },
+  ]);
+  assert.equal(wrongNumber.nextTodos.length, 3);
+  assert.equal(wrongNumber.applied.length, 0);
+  assert.equal(wrongNumber.unmatched.length, 1);
+  assert.equal(wrongNumber.unmatched[0].action, "delete");
+
+  // Non-existent ID reports unmatched without silently lying
+  const missingId = applyTodoActions(todos, [{ action: "delete", id: "does_not_exist" }]);
+  assert.equal(missingId.nextTodos.length, 3);
+  assert.equal(missingId.applied.length, 0);
+  assert.equal(missingId.unmatched.length, 1);
+
+  // Duplicate add skip is NOT reported as unmatched
+  const dupAdd = applyTodoActions(todos, [{ action: "add", text: todos[1].text }]);
+  assert.equal(dupAdd.nextTodos.length, 3);
+  assert.equal(dupAdd.applied.length, 0);
+  assert.equal(dupAdd.unmatched.length, 0);
+});
+
+test("buildContext preserves prior todoActions trace and enforces tag-based execution rule", () => {
+  const elonBot = initialWorkspace.bots.find((b) => b.id === "elon-musk")!;
+  const oshoBot = CURATED_BOTS.find((b) => b.id === "osho")!;
+  const historyChat: Chat = {
+    id: "chat_todo_trace",
+    botId: elonBot.id,
+    title: "Checklist cleanup",
+    summary: "",
+    compactedCount: 0,
+    updatedAt: Date.now(),
+    messages: [
+      { id: "u1", role: "user", content: "Add a practice task" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "Added your task.",
+        todoActions: [{ action: "add", id: "todo_90", text: "90-min deliberate practice", dueDate: "2026-12-28", dueTime: "23:00" }],
+      },
+      { id: "u2", role: "user", content: "Delete the duplicate" },
+    ],
+  };
+
+  const { messages } = buildContext(historyChat, elonBot, [], new Date(), []);
+  const sys = messages[0].content as string;
+  assert.ok(sys.includes("CRITICAL EXECUTION RULE"));
+  assert.ok(sys.includes("does NOT modify the checklist"));
+  assert.ok(
+    (messages[2].content as string).includes('<todo_action action="add" id="todo_90" text="90-min deliberate practice" dueDate="2026-12-28" dueTime="23:00" />'),
+  );
+
+  // Non-checklist bot should NOT get todo action traces
+  const { messages: oshoMessages } = buildContext(historyChat, oshoBot, [], new Date(), []);
+  assert.ok(!(oshoMessages[2].content as string).includes("<todo_action"));
 });
 
