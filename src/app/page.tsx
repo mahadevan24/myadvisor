@@ -447,65 +447,15 @@ function getChatDisplayTitle(chat: Chat, botName?: string): string {
 }
 
 export default function Home() {
-  const [workspace, setWorkspace] = useState<Workspace>(() => {
-    const cached = getStoredWorkspace();
-    const ws = cached?.workspace || initialWorkspace;
-    const isNewOrGuest = !cached?.uid || cached.uid === "guest";
-    return {
-      ...ws,
-      bots: ws.bots.map((b) =>
-        (b.id === "elon-musk" || b.name?.toLowerCase().trim() === "elon musk") &&
-        (isNewOrGuest || b.model === "openai/gpt-4o-mini")
-          ? { ...b, model: "google/gemini-flash-latest" }
-          : b
-      ),
-    };
-  });
+  const [workspace, setWorkspace] = useState<Workspace>(initialWorkspace);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>("chat");
-  const [defaultBotId, setDefaultBotId] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = getStoredWorkspace();
-        const candidate = localStorage.getItem("myadvisor.defaultBotId") || cached?.workspace.defaultBotId;
-        if (candidate && candidate !== "nova" && (!cached?.workspace.bots.length || cached.workspace.bots.some((b) => b.id === candidate))) {
-          return candidate;
-        }
-        if (cached?.workspace.bots[0]?.id && cached.workspace.bots[0].id !== "nova") return cached.workspace.bots[0].id;
-        return "elon-musk";
-      } catch {}
-    }
-    return "elon-musk";
-  });
-  const [botId, setBotId] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = getStoredWorkspace();
-        const candidate = localStorage.getItem("myadvisor.defaultBotId") || cached?.workspace.defaultBotId;
-        if (candidate && candidate !== "nova" && (!cached?.workspace.bots.length || cached.workspace.bots.some((b) => b.id === candidate))) {
-          return candidate;
-        }
-        if (cached?.workspace.bots[0]?.id && cached.workspace.bots[0].id !== "nova") return cached.workspace.bots[0].id;
-        return "elon-musk";
-      } catch {}
-    }
-    return "elon-musk";
-  });
-  const [recentBotIds, setRecentBotIds] = useState<string[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("myadvisor.recentBotIds.v1");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) return parsed.filter((id) => typeof id === "string");
-        }
-      } catch {}
-    }
-    return [];
-  });
+  const [defaultBotId, setDefaultBotId] = useState<string>("elon-musk");
+  const [botId, setBotId] = useState<string>("elon-musk");
+  const [recentBotIds, setRecentBotIds] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!botId) return;
+    if (!ready || !botId) return;
     setRecentBotIds((prev) => {
       const next = [botId, ...prev.filter((id) => id !== botId)].slice(0, 10);
       try {
@@ -513,7 +463,7 @@ export default function Home() {
       } catch {}
       return next;
     });
-  }, [botId]);
+  }, [ready, botId]);
 
   const recentBots = useMemo(() => {
     const candidateIds: string[] = [];
@@ -803,34 +753,10 @@ export default function Home() {
       setImportError(err.message || "Failed to import bots.");
     }
   }
-  const [cloudUid, setCloudUid] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = getStoredWorkspace();
-        if (cached?.uid && cached.uid !== "guest") return cached.uid;
-      } catch {}
-    }
-    return "";
-  });
-  const [sync, setSync] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = getStoredWorkspace();
-        if (cached?.uid && cached.uid !== "guest") return "Cloud synced";
-      } catch {}
-    }
-    return "Local workspace";
-  });
+  const [cloudUid, setCloudUid] = useState<string>("");
+  const [sync, setSync] = useState<string>("Local workspace");
   const [cloudBusy, setCloudBusy] = useState(false);
-  const [account, setAccount] = useState<{ label: string; anonymous: boolean } | null>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("myadvisor.lastAccount");
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return null;
-  });
+  const [account, setAccount] = useState<{ label: string; anonymous: boolean } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   function toggleSidebar() {
     setSidebarCollapsed((prev) => !prev);
@@ -843,7 +769,7 @@ export default function Home() {
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [checklistFilter, setChecklistFilter] = useState<ChecklistFilter>("all");
   const [newTodoInput, setNewTodoInput] = useState("");
-  const [newTodoDate, setNewTodoDate] = useState(() => formatLocalDate(new Date()));
+  const [newTodoDate, setNewTodoDate] = useState("");
   const [newTodoTime, setNewTodoTime] = useState("23:59");
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const [editingTodoText, setEditingTodoText] = useState("");
@@ -940,11 +866,14 @@ export default function Home() {
   }
 
   const todos = workspace.todos || [];
-  const todayDateKey = formatLocalDate(new Date());
+  const todayDateKey = ready ? formatLocalDate(new Date()) : "";
   const totalTodoCount = todos.length;
   const completedTodoCount = todos.filter((t) => t.completed).length;
   const pendingTodoCount = totalTodoCount - completedTodoCount;
-  const todayTodos = useMemo(() => filterTodos(todos, "today"), [todos, todayDateKey]);
+  const todayTodos = useMemo(
+    () => (ready ? filterTodos(todos, "today") : []),
+    [todos, todayDateKey, ready],
+  );
   const todayTodoCount = todayTodos.length;
   const progressPercent = totalTodoCount > 0 ? Math.round((completedTodoCount / totalTodoCount) * 100) : 0;
   const filteredTodos = useMemo(() => {
@@ -1577,6 +1506,16 @@ export default function Home() {
           setAccount(JSON.parse(savedAccount));
         } catch {}
       }
+      const savedRecentBots = localStorage.getItem("myadvisor.recentBotIds.v1");
+      if (savedRecentBots) {
+        try {
+          const parsed = JSON.parse(savedRecentBots);
+          if (Array.isArray(parsed)) {
+            setRecentBotIds(parsed.filter((id) => typeof id === "string"));
+          }
+        } catch {}
+      }
+      setNewTodoDate(formatLocalDate(new Date()));
     } catch {
       setError("Could not restore the local workspace.");
     }
@@ -1764,7 +1703,7 @@ export default function Home() {
       model: bot.model,
       messages,
       stream,
-      reasoning: { effort: deepThinking ? "high" : "none" },
+      reasoning: { effort: deepThinking ? "medium" : "none" },
     };
     if (!stream) {
       payload.max_tokens = 1000;
@@ -1956,7 +1895,20 @@ export default function Home() {
       let targetContent = "";
       let displayedContent = "";
       let streamFinished = false;
+      let hasReceivedContent = false;
       let streamError: Error | null = null;
+      const thinkingTimer = setInterval(() => {
+        if (
+          hasReceivedContent ||
+          controller.signal.aborted ||
+          activeRequestIdRef.current !== requestId
+        ) {
+          clearInterval(thinkingTimer);
+          return;
+        }
+        const elapsed = Math.max(1, Math.floor((Date.now() - thinkStart) / 1000));
+        setPhase(`Thinking (${elapsed}s)`);
+      }, 1000);
 
       await new Promise<void>((resolve, reject) => {
         let rafId = 0;
@@ -1965,6 +1917,7 @@ export default function Home() {
         const finish = (err?: Error) => {
           if (settled) return;
           settled = true;
+          clearInterval(thinkingTimer);
           cancelAnimationFrame(rafId);
           controller.signal.removeEventListener("abort", onAbort);
           if (err) reject(err);
@@ -2039,6 +1992,10 @@ export default function Home() {
             if (!firstChunkTime) {
               firstChunkTime = Date.now();
             }
+            if (!hasReceivedContent) {
+              hasReceivedContent = true;
+              clearInterval(thinkingTimer);
+            }
             setPhase("Streaming");
             targetContent = content;
           },
@@ -2046,7 +2003,9 @@ export default function Home() {
             if (controller.signal.aborted || activeRequestIdRef.current !== requestId) {
               return;
             }
-            setPhase("Thinking");
+            if (!hasReceivedContent) {
+              setPhase((prev) => (prev.startsWith("Thinking") ? prev : "Thinking"));
+            }
           },
           getChatEncryptionKey(cloudUid),
         )
@@ -2461,23 +2420,24 @@ export default function Home() {
         .catch(() => setSync("Sync failed"));
     }
   }
-  const contextTokens = chat && bot
-    ? estimateTokens(
-        buildContext(chat, bot, workspace.entries, new Date(), workspace.todos || [], workspace.files || [])
-          .messages.map((m) => {
-            if (typeof m.content === "string") return m.content;
-            if (Array.isArray(m.content)) {
-              return m.content
-                .map((p: any) =>
-                  p.text || (p.type === "image_url" ? " [Image] " : ` [File: ${p.file?.filename || "doc"}] `),
-                )
-                .join(" ");
-            }
-            return "";
-          })
-          .join(""),
-      )
-    : 0;
+  const contextTokens = useMemo(() => {
+    if (commandResult?.type !== "status" || !chat || !bot) return 0;
+    return estimateTokens(
+      buildContext(chat, bot, workspace.entries, new Date(), workspace.todos || [], workspace.files || [])
+        .messages.map((m) => {
+          if (typeof m.content === "string") return m.content;
+          if (Array.isArray(m.content)) {
+            return m.content
+              .map((p: any) =>
+                p.text || (p.type === "image_url" ? " [Image] " : ` [File: ${p.file?.filename || "doc"}] `),
+              )
+              .join(" ");
+          }
+          return "";
+        })
+        .join(""),
+    );
+  }, [commandResult?.type, chat, bot, workspace.entries, workspace.todos, workspace.files]);
   const contextLimit = bot
     ? models.find((model) => model.id === bot.model)?.context || 0
     : 0;

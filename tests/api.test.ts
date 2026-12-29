@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { POST } from "../src/app/api/chat/route";
+import { POST, maxDuration } from "../src/app/api/chat/route";
 import { chatRequestSchema } from "../src/lib/chat-schema";
 test("chat API rejects unauthenticated requests before reading their payload", async () => {
   assert.equal(
@@ -46,4 +46,8 @@ test("chat payload schema does not force a 2048 default max_tokens and accepts h
     provider: { allow_fallbacks: true },
   });
   assert.equal(parsedWithProvider.success, true);
+});
+
+test("chat route configures extended maxDuration for long reasoning responses", () => {
+  assert.ok(maxDuration >= 300);
 });

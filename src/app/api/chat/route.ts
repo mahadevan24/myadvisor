@@ -9,7 +9,7 @@ import {
 } from "@/lib/crypto";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 function createEncryptedStream(
   upstreamStream: ReadableStream<Uint8Array>,
@@ -122,8 +122,8 @@ export async function POST(req: Request) {
       return Response.json({ error: "Invalid chat request." }, { status: 400 });
     const openRouterPayload: Record<string, any> = { ...parsed.data };
     if (!openRouterPayload.reasoning) {
-      // Default reasoning effort to "high" so models use think mode by default.
-      openRouterPayload.reasoning = { effort: "high" };
+      // Default reasoning effort to "medium" so models think thoroughly without timing out on long prompts.
+      openRouterPayload.reasoning = { effort: "medium" };
     }
     if (!openRouterPayload.provider) {
       openRouterPayload.provider = { allow_fallbacks: true };

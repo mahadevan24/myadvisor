@@ -151,6 +151,24 @@ test("stream extracts reasoning tokens from reasoning, reasoning_content, and th
   assert.equal(capturedReasoning, "Step 1... Step 2... Step 3.");
   assert.equal(result, "Full answer without cut.");
 });
+test("stream accepts terminal finish_reason without DONE and explains reasoning-only interruption", async () => {
+  const wireWithStop =
+    'data: {"choices":[{"delta":{"content":"Complete answer."},"finish_reason":"stop"}]}\n\n';
+  assert.equal(await readStream(new Response(wireWithStop), () => {}), "Complete answer.");
+
+  const wireReasoningOnly =
+    'data: {"choices":[{"delta":{"reasoning":"Still thinking..."}}]}\n\n';
+  await assert.rejects(
+    readStream(new Response(wireReasoningOnly), () => {}),
+    /thinking before an answer was produced/,
+  );
+
+  const wireEmpty = 'data: {"choices":[{"delta":{}}]}\n\n';
+  await assert.rejects(
+    readStream(new Response(wireEmpty), () => {}),
+    /before any text was received/,
+  );
+});
 test("many short messages trigger compaction before exceeding API message limits", () => {
   const data = { ...chat, messages: Array.from({ length: 90 }, (_, i) => ({ id: String(i), role: "user" as const, content: "hello" })) };
   assert.ok(needsCompaction(data));
