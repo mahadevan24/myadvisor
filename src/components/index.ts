@@ -1,3 +1,4 @@
 export * from "./SearchField";
 export * from "./Modal";
-export { default as SpaceBackground } from "./SpaceBackground";
+export { default as BrandMark } from "./BrandMark";
+export { default as ThemeToggle } from "./ThemeToggle";

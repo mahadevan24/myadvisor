@@ -423,3 +423,14 @@ test("checklist Today tab shows only tasks due today", async ({ page }) => {
   await expect(checklist.locator(".checklist-item.completed")).toContainText("Due today task");
   await expect(checklist.getByRole("tab", { name: "Done (1)" })).toBeVisible();
 });
+
+test("app uses the ember theme without the space background", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".space-star-background")).toHaveCount(0);
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Toggle theme" }).first()).toBeVisible();
+  const iconHref = await page.locator('link[rel="icon"]').first().getAttribute("href");
+  expect(iconHref || "").toContain("icon");
+  const canvas = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(["rgb(13, 11, 10)", "rgb(243, 238, 230)"]).toContain(canvas);
+});

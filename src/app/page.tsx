@@ -43,7 +43,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { SearchField, Modal } from "@/components";
+import { SearchField, Modal, BrandMark, ThemeToggle } from "@/components";
 import {
   BOT_CATEGORIES,
   CURATED_BOTS,
@@ -2780,7 +2780,9 @@ export default function Home() {
         {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
       </button>
       <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`} suppressHydrationWarning>
-        <div className="sidebar-top" />
+        <div className="sidebar-top">
+          <BrandMark />
+        </div>
         <button
           className="new-chat"
           onClick={() => {
@@ -2847,6 +2849,9 @@ export default function Home() {
           ))}
         </div>
         <div className="sidebar-bottom">
+          <div className="sidebar-theme-row">
+            <ThemeToggle />
+          </div>
           <button className="settings-link" onClick={() => {
             setSettings(true);
             closeSidebarOnMobile();
@@ -2883,12 +2888,16 @@ export default function Home() {
                 {connected ? "API key secured" : connection.status === "checking" ? "Checking API key…" : "Connect API key"}
                 <ArrowUpRight size={13} />
               </button>
+              <ThemeToggle />
             </div>
           </header>
         )}
         {view === "chat" && bot ? (
           <div className={`chat-layout ${isChecklistBot && checklistOpen ? "checklist-open" : "checklist-closed"}`}>
             <section className="conversation">
+              <div className="chat-theme-slot">
+                <ThemeToggle />
+              </div>
               {isChecklistBot && (
                 <header className="chat-top-header">
                   <div className="chat-header-actions">
@@ -4562,7 +4571,7 @@ export default function Home() {
             }}
           >
             <label className="modal-field" style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 16 }}>
-              <span style={{ fontSize: 12, color: "#8a9599", fontWeight: 500 }}>Document Name / Title</span>
+              <span className="modal-field-label">Document Name / Title</span>
               <input
                 type="text"
                 placeholder="e.g. quarterly-goals.md or company-handbook.txt"
@@ -4574,7 +4583,7 @@ export default function Home() {
             </label>
 
             <label className="modal-field" style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 12 }}>
-              <span style={{ fontSize: 12, color: "#8a9599", fontWeight: 500 }}>Text Content</span>
+              <span className="modal-field-label">Text Content</span>
               <textarea
                 rows={10}
                 placeholder="Paste or write document text here..."
