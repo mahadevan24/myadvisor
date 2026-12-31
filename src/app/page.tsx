@@ -2770,17 +2770,30 @@ export default function Home() {
           aria-label="Close sidebar"
         />
       )}
-      <button
-        type="button"
-        className={`sidebar-toggle-btn ${sidebarCollapsed ? "collapsed sidebar-expand-btn" : ""}`}
-        onClick={toggleSidebar}
-        aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        title={sidebarCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
-      >
-        {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-      </button>
+      {sidebarCollapsed && (
+        <button
+          type="button"
+          className="sidebar-toggle-btn collapsed sidebar-expand-btn"
+          onClick={toggleSidebar}
+          aria-label="Expand sidebar"
+          title="Expand sidebar (Ctrl+B)"
+        >
+          <PanelLeftOpen size={16} />
+        </button>
+      )}
       <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`} suppressHydrationWarning>
         <div className="sidebar-top">
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              className="sidebar-toggle-btn sidebar-collapse-btn"
+              onClick={toggleSidebar}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar (Ctrl+B)"
+            >
+              <PanelLeftClose size={16} />
+            </button>
+          )}
           <BrandMark />
         </div>
         <button

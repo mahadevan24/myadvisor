@@ -179,10 +179,11 @@ button:hover:not(:disabled) {
 .sidebar-top {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 40px;
   width: 100%;
   flex-shrink: 0;
-  padding: 4px 0 8px 40px;
+  padding: 4px 0 8px;
 }
 .sidebar-toggle-btn {
   position: fixed;
@@ -229,6 +230,14 @@ button:hover:not(:disabled) {
   color: var(--ink);
   border-color: var(--accent);
   background: var(--surface-2);
+}
+.sidebar-toggle-btn.sidebar-collapse-btn {
+  position: static;
+  top: auto;
+  left: auto;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
 }
 .brand {
   display: none;
@@ -3190,10 +3199,12 @@ button:hover:not(:disabled) {
   }
   .sidebar-top {
     display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
     min-height: 40px !important;
     width: 100% !important;
     flex-shrink: 0 !important;
-    padding-left: 40px !important;
+    padding-left: 0 !important;
   }
   .topbar {
     padding-left: 52px;

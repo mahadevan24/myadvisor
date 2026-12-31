@@ -485,6 +485,25 @@ test("checklist icon, label, badge, and theme toggle stay separated", async ({ p
   expect(boxesOverlap(mobile.expand, mobile.theme)).toBe(false);
 });
 
+test("sidebar collapse control lines up with the brand mark", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Expand sidebar", exact: true }).click();
+  const collapse = page.getByRole("button", { name: "Collapse sidebar", exact: true });
+  const brandIcon = page.locator(".brand-mark-icon");
+  const brandName = page.locator(".brand-mark-name");
+  await expect(collapse).toBeVisible();
+  const collapseBox = await collapse.boundingBox();
+  const iconBox = await brandIcon.boundingBox();
+  const nameBox = await brandName.boundingBox();
+  expect(collapseBox && iconBox && nameBox).toBeTruthy();
+  const collapseCenter = collapseBox!.y + collapseBox!.height / 2;
+  const iconCenter = iconBox!.y + iconBox!.height / 2;
+  const nameCenter = nameBox!.y + nameBox!.height / 2;
+  expect(Math.abs(collapseCenter - iconCenter)).toBeLessThan(2);
+  expect(Math.abs(iconCenter - nameCenter)).toBeLessThan(2);
+  expect(iconBox!.x - (collapseBox!.x + collapseBox!.width)).toBeGreaterThan(4);
+});
+
 test("app uses the ember theme without the space background", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".space-star-background")).toHaveCount(0);
