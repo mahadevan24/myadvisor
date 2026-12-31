@@ -2895,30 +2895,26 @@ export default function Home() {
         {view === "chat" && bot ? (
           <div className={`chat-layout ${isChecklistBot && checklistOpen ? "checklist-open" : "checklist-closed"}`}>
             <section className="conversation">
-              <div className="chat-theme-slot">
-                <ThemeToggle />
-              </div>
-              {isChecklistBot && (
-                <header className="chat-top-header">
-                  <div className="chat-header-actions">
-                    {!checklistOpen && (
-                      <button
-                        type="button"
-                        className="checklist-toggle-btn"
-                        onClick={toggleChecklist}
-                        title="Open checklist"
-                        aria-label="Open checklist"
-                      >
-                        <ListTodo size={15} />
-                        <span className="checklist-toggle-label">Checklist</span>
-                        {pendingTodoCount > 0 && (
-                          <span className="checklist-badge">{pendingTodoCount}</span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </header>
-              )}
+              <header className="chat-top-header">
+                <div className="chat-header-actions">
+                  {isChecklistBot && !checklistOpen && (
+                    <button
+                      type="button"
+                      className="checklist-toggle-btn"
+                      onClick={toggleChecklist}
+                      title="Open checklist"
+                      aria-label="Open checklist"
+                    >
+                      <ListTodo size={15} />
+                      <span className="checklist-toggle-label">Checklist</span>
+                      {pendingTodoCount > 0 && (
+                        <span className="checklist-badge">{pendingTodoCount}</span>
+                      )}
+                    </button>
+                  )}
+                  <ThemeToggle />
+                </div>
+              </header>
               {chat?.messages.length ? (
                 <>
                   <div
