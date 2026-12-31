@@ -173,13 +173,16 @@ button:hover:not(:disabled) {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+.sidebar.collapsed + .main .topbar {
+  padding-left: 56px;
+}
 .sidebar-top {
   display: flex;
   align-items: center;
   min-height: 40px;
   width: 100%;
   flex-shrink: 0;
-  padding: 4px 36px 8px 0;
+  padding: 4px 0 8px 40px;
 }
 .sidebar-toggle-btn {
   position: fixed;
@@ -3190,6 +3193,10 @@ button:hover:not(:disabled) {
     min-height: 40px !important;
     width: 100% !important;
     flex-shrink: 0 !important;
+    padding-left: 40px !important;
+  }
+  .topbar {
+    padding-left: 52px;
   }
   .brand {
     display: none !important;
@@ -3435,7 +3442,7 @@ button:hover:not(:disabled) {
   .topbar,
   .chat-topbar {
     height: 56px;
-    padding: 0 12px;
+    padding: 0 12px 0 52px;
     gap: 8px;
   }
   .breadcrumb {
@@ -3452,6 +3459,17 @@ button:hover:not(:disabled) {
   }
   .topbar-new-chat-btn {
     padding: 7px 9px;
+  }
+  .chat-top-header {
+    padding: 8px 12px 8px 52px;
+    min-height: 52px;
+  }
+  .chat-header-actions {
+    gap: 8px;
+  }
+  .checklist-toggle-btn {
+    padding: 6px 8px 6px 10px;
+    gap: 6px;
   }
   .key-status {
     font-size: 10px;
@@ -3583,15 +3601,16 @@ button:hover:not(:disabled) {
 .chat-top-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 24px;
+  justify-content: flex-end;
+  padding: 10px 16px 10px 56px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--canvas) 82%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   z-index: 10;
   flex-shrink: 0;
-  min-height: 48px;
+  min-height: 52px;
+  gap: 12px;
 }
 .chat-bot-info {
   display: flex;
@@ -3615,22 +3634,32 @@ button:hover:not(:disabled) {
 .chat-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-left: auto;
+  flex-shrink: 0;
 }
 .checklist-toggle-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
   background: var(--surface);
   border: 1px solid var(--border);
-  padding: 5px 12px;
+  padding: 6px 10px 6px 12px;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.15s ease;
+  flex-shrink: 0;
+  position: relative;
+}
+.checklist-toggle-btn svg {
+  flex-shrink: 0;
+}
+.checklist-toggle-label {
+  flex-shrink: 0;
+  line-height: 1;
 }
 .checklist-toggle-btn:hover {
   color: var(--text-bright);
@@ -3649,11 +3678,14 @@ button:hover:not(:disabled) {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
+  margin-left: 2px;
   font-size: 10px;
   font-weight: 700;
+  line-height: 1;
   border-radius: 9999px;
   background: var(--accent);
-  color: var(--ink);
+  color: var(--accent-fg);
+  flex-shrink: 0;
 }
 
 /* Checklist Pane on right side */
@@ -4551,12 +4583,6 @@ button:hover:not(:disabled) {
   display: flex;
   justify-content: flex-start;
   padding: 0 4px 8px;
-}
-.chat-theme-slot {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  z-index: 35;
 }
 .conversation {
   position: relative;

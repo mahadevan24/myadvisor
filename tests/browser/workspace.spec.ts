@@ -424,6 +424,67 @@ test("checklist Today tab shows only tasks due today", async ({ page }) => {
   await expect(checklist.getByRole("tab", { name: "Done (1)" })).toBeVisible();
 });
 
+async function navbarBoxes(page: Page) {
+  return page.evaluate(() => {
+    const rect = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    return {
+      icon: rect(".checklist-toggle-btn svg"),
+      label: rect(".checklist-toggle-label"),
+      badge: rect(".checklist-badge"),
+      checklist: rect(".checklist-toggle-btn"),
+      theme: rect(".chat-top-header .theme-toggle"),
+      expand: rect(".sidebar-expand-btn, .sidebar-toggle-btn"),
+    };
+  });
+}
+
+function boxesOverlap(
+  a: { x: number; y: number; width: number; height: number } | null,
+  b: { x: number; y: number; width: number; height: number } | null,
+) {
+  if (!a || !b) return false;
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
+}
+
+test("checklist icon, label, badge, and theme toggle stay separated", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open checklist", exact: true }).click();
+  const checklist = page.getByRole("complementary", { name: "Checklist" });
+  await checklist.getByPlaceholder("Add a task...").fill("Navbar spacing task");
+  await checklist.getByRole("button", { name: "Add task", exact: true }).click();
+  await checklist.getByRole("button", { name: "Close checklist", exact: true }).click();
+
+  await expect(page.locator(".checklist-badge")).toHaveText("1");
+  const desktop = await navbarBoxes(page);
+  expect(boxesOverlap(desktop.icon, desktop.badge)).toBe(false);
+  expect(boxesOverlap(desktop.icon, desktop.label)).toBe(false);
+  expect(boxesOverlap(desktop.label, desktop.badge)).toBe(false);
+  expect(boxesOverlap(desktop.checklist, desktop.theme)).toBe(false);
+  expect(boxesOverlap(desktop.badge, desktop.theme)).toBe(false);
+  expect(boxesOverlap(desktop.expand, desktop.checklist)).toBe(false);
+  expect(boxesOverlap(desktop.expand, desktop.theme)).toBe(false);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = await navbarBoxes(page);
+  expect(boxesOverlap(mobile.icon, mobile.badge)).toBe(false);
+  expect(boxesOverlap(mobile.icon, mobile.label)).toBe(false);
+  expect(boxesOverlap(mobile.label, mobile.badge)).toBe(false);
+  expect(boxesOverlap(mobile.checklist, mobile.theme)).toBe(false);
+  expect(boxesOverlap(mobile.badge, mobile.theme)).toBe(false);
+  expect(boxesOverlap(mobile.expand, mobile.checklist)).toBe(false);
+  expect(boxesOverlap(mobile.expand, mobile.theme)).toBe(false);
+});
+
 test("app uses the ember theme without the space background", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".space-star-background")).toHaveCount(0);
